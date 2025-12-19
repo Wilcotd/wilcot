@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BEHVA Chat Widget</title>
+
+  <style>
+    :root {
+      --dark:#2E2E2E;
+      --light:#FAF9F6;
+      --accent:#FA8D2E;
+      --radius:18px;
+      --radius-sm:14px;
+      --shadow:0 24px 60px rgba(0,0,0,.25);
+      font-family: inherit;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin:0;
+      background:transparent;
+      font-family: inherit;
+    }
+
+    /* Floating button */
+    .chat-fab {
+      position:fixed;
+      bottom:20px;
+      right:20px;
+      width:56px;
+      height:56px;
+      border-radius:999px;
+      background:var(--accent);
+      color:var(--dark);
+      display:grid;
+      place-items:center;
+      cursor:pointer;
+      box-shadow:var(--shadow);
+      font-size:22px;
+      z-index:9999;
+    }
+
+    /* Panel */
+    .chat-panel {
+      position:fixed;
+      bottom:90px;
+      right:20px;
+      width:360px;
+      height:520px;
+      max-height:80vh;
+      background:var(--light);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      border:1px solid rgba(0,0,0,.08);
+      display:flex;
+      flex-direction:column;
+      overflow:hidden;
+      transform:translateY(20px) scale(.98);
+      opacity:0;
+      pointer-events:none;
+      transition:.2s ease;
+      z-index:9999;
+    }
+
+    .chat-panel.open {
+      transform:none;
+      opacity:1;
+      pointer-events:auto;
+    }
+
+    /* Header */
+    .chat-header {
+      padding:16px;
+      border-bottom:1px solid rgba(0,0,0,.08);
+    }
+
+    .chat-title {
+      font-weight:600;
+      color:var(--dark);
+      font-size:14px;
+    }
+
+    .chat-sub {
+      font-size:12px;
+      color:rgba(0,0,0,.6);
+      margin-top:4px;
+    }
+
+    /* Body */
+    .chat-body {
+      flex:1;
+      padding:14px;
+      overflow-y:auto;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+    }
+
+    .bubble {
+      max-width:80%;
+      padding:10px 12px;
+      border-radius:14px;
+      font-size:13px;
+      line-height:1.4;
+    }
+
+    .user {
+      align-self:flex-end;
+      background:rgba(250,141,46,.18);
+      border:1px solid rgba(250,141,46,.4);
+    }
+
+    .agent {
+      align-self:flex-start;
+      background:rgba(0,0,0,.04);
+      border:1px solid rgba(0,0,0,.08);
+    }
+
+    .empty {
+      font-size:13px;
+      color:rgba(0,0,0,.7);
+      background:rgba(0,0,0,.04);
+      border-radius:var(--radius-sm);
+      padding:14px;
+      border:1px solid rgba(0,0,0,.08);
+    }
+
+    .card {
+      margin-top:10px;
+      padding:12px;
+      border-radius:var(--radius-sm);
+      border:1px solid rgba(0,0,0,.08);
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:10px;
+    }
+
+    .card button {
+      background:var(--accent);
+      border:none;
+      padding:8px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      color:var(--dark);
+      font-size:12px;
+    }
+
+    /* Footer */
+    .chat-footer {
+      padding:10px;
+      border-top:1px solid rgba(0,0,0,.08);
+      display:flex;
+      gap:8px;
+    }
+
+    .chat-input {
+      flex:1;
+      height:42px;
+      border-radius:14px;
+      border:1px solid rgba(0,0,0,.12);
+      padding:0 12px;
+      font-size:13px;
+    }
+
+    .chat-send {
+      width:44px;
+      height:44px;
+      border-radius:14px;
+      border:none;
+      background:var(--accent);
+      cursor:pointer;
+      font-size:16px;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="chat-fab" id="fab">💬</div>
+
+<div class="chat-panel" id="panel">
+  <div class="chat-header">
+    <div class="chat-title" id="title"></div>
+    <div class="chat-sub" id="subtitle"></div>
+  </div>
+
+  <div class="chat-body" id="body"></div>
+
+  <div class="chat-footer">
+    <input class="chat-input" id="input" placeholder="Écrivez votre message…" />
+    <button class="chat-send" id="send">➤</button>
+  </div>
+</div>
+
+<script>
+  const BOOKING_URL = "https://cal.com/";
+  const STORAGE_KEY = "behva_chat";
+
+  const panel = document.getElementById("panel");
+  const fab = document.getElementById("fab");
+  const body = document.getElementById("body");
+  const input = document.getElementById("input");
+  const send = document.getElementById("send");
+  const title = document.getElementById("title");
+  const subtitle = document.getElementById("subtitle");
+
+  const hours = [
+    [9,12],
+    [13,17]
+  ];
+
+  function isOpen() {
+    const now = new Date().toLocaleString("en-GB", { timeZone:"Europe/Brussels" });
+    const d = new Date(now);
+    const h = d.getHours();
+    const day = d.getDay();
+    if (day === 0 || day === 6) return false;
+    return hours.some(([s,e]) => h >= s && h < e);
+  }
+
+  function load() {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+  }
+
+  function save(msgs) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs));
+  }
+
+  function render() {
+    body.innerHTML = "";
+    const open = isOpen();
+
+    title.textContent = open
+      ? "Comment pouvons-nous vous aider ?"
+      : "Nous sommes actuellement fermés";
+
+    subtitle.textContent = open
+      ? "Un membre de notre équipe vous répondra sous peu."
+      : "Horaires : 09:00–12:00 et 13:00–17:00.";
+
+    const msgs = load();
+
+    if (!msgs.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = open
+        ? "Posez votre question ici."
+        : "Revenez pendant les heures d’ouverture ou prenez rendez-vous.";
+
+      body.appendChild(empty);
+
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `<div>Prendre rendez-vous</div><button>Réserver</button>`;
+      card.querySelector("button").onclick = () => window.open(BOOKING_URL);
+      body.appendChild(card);
+      return;
+    }
+
+    msgs.forEach(m => {
+      const b = document.createElement("div");
+      b.className = `bubble ${m.role}`;
+      b.textContent = m.text;
+      body.appendChild(b);
+    });
+
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function push(role,text) {
+    const msgs = load();
+    msgs.push({role,text});
+    save(msgs);
+    render();
+  }
+
+  send.onclick = () => {
+    if (!isOpen()) return window.open(BOOKING_URL);
+    if (!input.value.trim()) return;
+    push("user", input.value);
+    input.value = "";
+    setTimeout(() => push("agent","Bien reçu — je reviens vers vous."), 800);
+  };
+
+  fab.onclick = () => {
+    panel.classList.toggle("open");
+    render();
+    input.focus();
+  };
+</script>
+
+</body>
+</html>
